@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dino Island · 魔法回归测试</title>
+<style>body{font:14px monospace;margin:20px;background:#f7faf5;color:#33485d}iframe{width:min(100%,1000px);height:420px;border:1px solid #ccd}li{margin:8px 0}.fail{color:#bd2848}.pass{color:#286b47}</style>
+<h1>恐龙游戏魔法测试</h1><p id="status">正在从游戏根入口加载…</p><ol id="results"></ol><iframe id="game-frame" title="真实游戏入口"></iframe>
+<script src="./magic-cases.js"></script>
+<script>
+const iframe=document.getElementById('game-frame');let ran=false;
+iframe.addEventListener('load',()=>{
+ if(ran)return;
+ const doc=iframe.contentDocument;if(!doc||!doc.getElementById('game'))return;ran=true;
+ try{
+  const out=iframe.contentWindow.eval('(function(){const results=[];'+window.dinoMagicTestBody+'})()');
+  const failed=out.filter(r=>!r.pass);
+  document.getElementById('status').textContent=failed.length?'FAIL: '+failed.length+' / '+out.length:'PASS: '+out.length+' / '+out.length+'，根入口跳转与真实浏览器画布均通过';
+  for(const row of out){const li=document.createElement('li');li.className=row.pass?'pass':'fail';li.textContent=(row.pass?'PASS ':'FAIL ')+row.name+(row.error?' — '+row.error:'');document.getElementById('results').append(li)}
+ }catch(error){document.getElementById('status').textContent='FAIL: '+error.message}
+});
+iframe.src='../';
+</script></html>

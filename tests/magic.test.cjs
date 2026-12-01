@@ -1,0 +1,12 @@
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const body=require('./magic-cases.js'),results=[];
+const canvas=new Proxy({},{get(o,k){return o[k]??(()=>{})},set(o,k,v){o[k]=v;return true}});
+const nodes={};for(const id of ['game','hint','pause','god','sound','jump','duck','magic-status'])nodes[id]={id,textContent:'',innerHTML:'',style:{},setAttribute(){},addEventListener(){},setPointerCapture(){},getBoundingClientRect(){return {width:952,height:280}},getContext(){return canvas}};
+const context={console,Math,HTMLButtonElement:class{},devicePixelRatio:1,requestAnimationFrame(){},addEventListener(){},localStorage:{getItem(){return null},setItem(){}},window:{},document:{hidden:false,body:{style:{setProperty(){}}},getElementById:id=>nodes[id],addEventListener(){}}};
+vm.createContext(context);
+const source=fs.readFileSync(path.join(__dirname,'../dist/index.html'),'utf8');
+vm.runInContext(source.match(/<script>([\s\S]*?)<\/script>/)[1],context);
+const output=vm.runInContext('(function(){const results=[];'+body+'})()',context);
+for(const row of output)console.log((row.pass?'PASS':'FAIL')+' '+row.name+(row.error?': '+row.error:''));
+if(output.some(row=>!row.pass))process.exitCode=1;
+else console.log('All '+output.length+' gameplay checks passed.');

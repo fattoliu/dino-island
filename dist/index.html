@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f7faf5">
-<meta name="description" content="蓝色像素小恐龙，跳过小妖怪和小虫子，跃起吃小鸟。">
+<meta name="description" content="蓝色像素小恐龙，顶问号宝箱、拾取魔法，限时吃掉小怪兽。">
 <title>Dino Island · 蓝色小恐龙</title>
 <style>
 *{box-sizing:border-box}
@@ -20,6 +20,7 @@ button:active{color:#2876cd;background:#e8f0ef}
 #pause{font-size:18px}
 #god{font-size:11px;letter-spacing:1px;min-width:86px;border:1px solid #b6c7cb;border-radius:4px;padding:0 8px}
 #god[aria-pressed="true"]{color:#2876cd;background:#e4f0ff;border-color:#77b9ec}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 button:focus-visible,canvas:focus-visible{outline:2px solid #3b83cb;outline-offset:3px}
 .controls{margin:0 0 8px;text-align:right;font:10px monospace;letter-spacing:1px;line-height:1.8;color:var(--sky-ink,#7c9197)}
 @media(max-width:600px){main{padding:0 16px}canvas{height:240px}nav{justify-content:space-between;gap:4px}#god{min-width:80px;font-size:10px}.controls{text-align:center;font-size:9px;letter-spacing:.5px}#hint{top:30%}}
@@ -30,7 +31,8 @@ button:focus-visible,canvas:focus-visible{outline:2px solid #3b83cb;outline-offs
 <body>
 <main>
 <canvas id="game" tabindex="0" aria-label="蓝色像素恐龙跑酷" aria-describedby="controls"></canvas>
-<div id="hint" role="status" aria-live="polite">轻触开始<small>跳过小怪 · 跃起吃鸟 +20</small></div>
+<div id="hint" role="status" aria-live="polite">轻触开始<small>顶 ? 宝箱 · 捡魔法吃小怪 · 吃鸟 +20</small></div>
+<span id="magic-status" class="sr-only" role="status" aria-live="polite"></span>
 <nav aria-label="游戏控制">
 <button id="god" aria-label="开启上帝模式：无敌并自动连续跳跃" aria-pressed="false" title="上帝模式 / G：无敌 + 自动跳跃">上帝 OFF</button>
 <button id="sound" aria-label="关闭声音" aria-pressed="false" title="声音">♪</button>
@@ -38,7 +40,7 @@ button:focus-visible,canvas:focus-visible{outline:2px solid #3b83cb;outline-offs
 <button id="duck" aria-label="按住下蹲，加快落地" title="下蹲 / ↓">↓</button>
 <button id="jump" aria-label="跳跃，按住跳得更高" title="跳跃 / 空格">↑</button>
 </nav>
-<p class="controls" id="controls">轻触 / 空格 跳跃 · ↓ 下蹲 · P 暂停 · G 上帝模式<br>两种模式都有昼夜循环 · 上帝模式无敌、自动跳跃</p>
+<p class="controls" id="controls">轻触 / 空格 跳跃 · ↓ 下蹲 · P 暂停 · G 上帝模式<br>顶 ? 后捡星星：8 秒吃小怪 · 仙人掌仍危险<br>两种模式都有昼夜循环 · 上帝模式无敌、自动跳跃</p>
 </main>
 <script>
 'use strict';
@@ -47,6 +49,9 @@ const c=document.getElementById('game'),x=c.getContext('2d'),hint=document.getEl
 const pauseButton=document.getElementById('pause');
 const godButton=document.getElementById('god');
 const DINO_BLUE='#347fd2',DINO_LIGHT='#77b9ec',BIRD_BONUS=20;
+const MAGIC_DURATION=8,MONSTER_BONUS=30,MAGIC_COLOR='#a178db';
+const magicStatus=document.getElementById('magic-status');
+let boxes=[],magicPickups=[],magicTime=0;
 let W=900,H=250,G=205,state='ready',y=0,vy=0,held=false,duck=false;
 let dist=0,bonus=0,eaten=0,speed=280,elapsed=0,scroll=0,timer=1.2,obs=[],particles=[],popups=[];
 let last=0,best=0,spawnCount=0,chomp=0;
@@ -84,7 +89,7 @@ function soundUI(){soundButton.textContent=muted?'♪×':'♪';soundButton.setAt
 function unlockAudio(){try{if(!ac){const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;ac=new Audio();master=ac.createGain();master.gain.value=muted?0:.32;master.connect(ac.destination)}if(ac.state!=='running')ac.resume().catch(()=>{});}catch{}}
 function silence(){for(const v of voices){try{v.stop()}catch{}}voices.clear();nextNote=0}
 function tone(f,d=.1,volume=.1,type='square',when=0,to=0){if(!ac||muted||document.hidden)return;try{const t=when||ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(master);voices.add(o);o.onended=()=>{voices.delete(o);o.disconnect();g.disconnect()};o.start(t);o.stop(t+d+.01)}catch{}}
-function effect(name){if(name==='duck')tone(260,.085,.13,'square',0,130);if(name==='jump')tone(470,.11,.22,'square',0,880);if(name==='score'){tone(880,.1,.18);tone(1175,.16,.18,'square',ac?ac.currentTime+.1:0)}if(name==='eat'){tone(1046,.08,.15);tone(1568,.12,.12,'square',ac?ac.currentTime+.06:0)}if(name==='hit')tone(170,.28,.3,'sawtooth',0,48)}
+function effect(name){if(name==='duck')tone(260,.085,.13,'square',0,130);if(name==='jump')tone(470,.11,.22,'square',0,880);if(name==='score'){tone(880,.1,.18);tone(1175,.16,.18,'square',ac?ac.currentTime+.1:0)}if(name==='eat'){tone(1046,.08,.15);tone(1568,.12,.12,'square',ac?ac.currentTime+.06:0)}if(name==='hit')tone(170,.28,.3,'sawtooth',0,48);if(name==='bump'){tone(220,.07,.17,'square',0,440);tone(330,.07,.1,'square',ac?ac.currentTime+.045:0)}if(name==='magic'){[660,880,1320,1760].forEach((f,i)=>tone(f,.13,.13,'square',ac?ac.currentTime+i*.065:0))}}
 const melody=[76,0,79,0,81,79,76,0,74,0,72,0,74,76,79,0,76,0,79,0,84,83,81,0,79,0,76,0,74,72,74,0];
 function music(){if(!ac||ac.state!=='running'||muted||state!=='run'||document.hidden)return;if(!nextNote||nextNote<ac.currentTime-.2)nextNote=ac.currentTime+.025;while(nextNote<ac.currentTime+.12){const n=melody[noteIndex%melody.length];if(n)tone(440*Math.pow(2,(n-69)/12),.15,.065,'square',nextNote);if(noteIndex%4===0){const bass=[48,53,48,55][Math.floor(noteIndex/8)%4];tone(440*Math.pow(2,(bass-69)/12),.3,.13,'triangle',nextNote)}noteIndex++;nextNote+=.2}}
 soundButton.onclick=()=>{muted=!muted;unlockAudio();silence();if(master)master.gain.setValueAtTime(muted?0:.32,ac.currentTime);try{localStorage.setItem('dino-island-muted',muted?'1':'0')}catch{}soundUI();music()};
@@ -102,13 +107,13 @@ function toggleGod(){
   godButton.textContent=godMode?'上帝 ON':'上帝 OFF';
   godButton.setAttribute('aria-pressed',String(godMode));
   godButton.setAttribute('aria-label',godMode?'关闭上帝模式，恢复普通玩法':'开启上帝模式：无敌并自动连续跳跃');
-  if(state==='ready')hint.innerHTML=godMode?'上帝模式 · 轻触开始<small>无敌 · 自动跳跃 · 看昼夜循环</small>':'轻触开始<small>跳过小怪 · 跃起吃鸟 +20</small>';
+  if(state==='ready')hint.innerHTML=godMode?'上帝模式 · 轻触开始<small>无敌 · 自动跳跃 · 看昼夜循环</small>':'轻触开始<small>顶 ? 宝箱 · 捡魔法吃小怪 · 吃鸟 +20</small>';
 }
 godButton.onclick=toggleGod;
 function start(){
   unlockAudio();silence();noteIndex=scoreCue=0;state='run';dist=bonus=eaten=elapsed=scroll=0;y=vy=0;held=duck=false;
   obs=[];particles=[];popups=[];timer=1.15;spawnCount=0;chomp=0;speed=Math.min(280,Math.max(210,W*.78));hint.textContent='';syncPause();
-  usedGodMode=godMode;
+  usedGodMode=godMode;boxes=[];magicPickups=[];magicTime=0;magicStatus.textContent='';
 }
 function pause(){
   if(state==='run'){silence();state='paused';held=duck=false;hint.textContent='已暂停 · 轻触继续'}
@@ -223,11 +228,71 @@ function makeActor(kind,at=W+30){
 }
 function spawn(){
   // Meet every new character early, then use a varied, well-spaced mix.
-  const intro=['monster','bird','beetle','cactus','bird'];
-  const choices=['monster','beetle','cactus','bird','bird'];
+  const intro=['box','monster','bird','beetle','cactus','bird'];
+  const choices=['monster','beetle','cactus','bird','bird','box'];
   const kind=spawnCount<intro.length?intro[spawnCount]:choices[Math.floor(Math.random()*choices.length)];
-  obs.push(makeActor(kind));spawnCount++;
-  timer=1.25+Math.random()*.6;
+  if(kind==='box')boxes.push(makeBox());else obs.push(makeActor(kind));spawnCount++;
+  // Leave a clear landing/pickup window after a box, even at top speed.
+  timer=kind==='box'?2.2:1.25+Math.random()*.6;
+}
+function makeBox(at=W+30){
+  return {x:at,size:26,bottom:Math.min(98,G-100),used:false,bump:0};
+}
+const magicStar=['    #    ','   ###   ','#########',' ####### ','  #####  ',' ####### ',' ##   ## '];
+function drawBox(b,p){
+  const q=Math.round(b.x),top=Math.round(G-b.bottom-b.size-Math.sin(b.bump/.2*Math.PI)*6);
+  x.fillStyle=b.used?'#9a9290':'#bc873d';x.fillRect(q,top,b.size,b.size);
+  x.fillStyle=b.used?'#c0b6a3':'#f0c66b';x.fillRect(q+2,top+2,b.size-4,b.size-4);
+  x.fillStyle=b.used?'#9a9290':'#fff0b0';x.fillRect(q+3,top+3,20,2);x.fillRect(q+3,top+3,2,20);
+  for(const dx of [3,21])for(const dy of [3,21]){x.fillStyle='#a77c43';x.fillRect(q+dx,top+dy,2,2)}
+  if(!b.used)pixels([' ### ','#   #','    #','  ## ','  #  ','     ','  #  '],q+8,top+6,2,'#825d35');
+  else{x.fillStyle='#9a9290';x.fillRect(q+10,top+11,6,4)}
+}
+function bumpBox(b){
+  if(b.used)return;
+  b.used=true;b.bump=.2;effect('bump');
+  // The star is a separate, visible collectible. Bumping alone grants no magic.
+  magicPickups.push({x:b.x+b.size/2,height:b.bottom+b.size+9,vy:170,age:0,life:6});
+}
+function collectMagic(item){
+  item.collected=true;magicTime=MAGIC_DURATION;effect('magic');
+  magicStatus.textContent='魔法已获得：8 秒内可以吃掉小妖怪和小虫子，仍需躲避仙人掌。';
+  for(let i=0;i<12;i++)particles.push({x:item.x,y:G-item.height,vx:(Math.random()-.5)*100,vy:-40-Math.random()*70,life:.5,color:i%2?MAGIC_COLOR:'#efc56e'});
+}
+function updateBoxes(dt,previousY,wasRising){
+  const headLeft=dinoX()+22,headRight=dinoX()+46;
+  for(const b of boxes){
+    const previousX=b.x;b.x-=speed*dt;b.bump=Math.max(0,b.bump-dt);
+    // Cross the underside while rising, using contact time to avoid fast-frame misses.
+    const before=previousY+48,after=y+48;
+    if(!b.used&&wasRising&&after>before&&before<=b.bottom&&after>=b.bottom){
+      const fraction=(b.bottom-before)/(after-before),contactX=previousX+(b.x-previousX)*fraction;
+      if(headRight>contactX&&headLeft<contactX+b.size){
+        b.x=contactX;bumpBox(b);b.x=previousX-speed*dt;
+        y=b.bottom-48;vy=140;held=false;
+      }
+    }
+  }
+  boxes=boxes.filter(b=>b.x>-b.size-10);
+}
+function updateMagic(dt,player){
+  for(const item of magicPickups){
+    item.age+=dt;item.life-=dt;
+    // Pop upward, then float slowly past the dinosaur so touch players can collect it.
+    item.x+=(item.age<.25?100:-45)*dt;
+    item.vy-=650*dt;item.height+=item.vy*dt;
+    if(item.height<12){item.height=12;item.vy=0}
+    const hitbox={x:item.x-9,y:G-item.height-9,w:18,h:18};
+    if(item.age>=.22&&overlaps(player,hitbox))collectMagic(item);
+  }
+  magicPickups=magicPickups.filter(item=>!item.collected&&item.life>0&&item.x>-20);
+}
+function eatMonster(o){
+  if(o.eaten)return;
+  o.eaten=true;bonus+=MONSTER_BONUS;chomp=.25;effect('eat');
+  const cx=o.x+o.w/2,cy=G-o.h/2;
+  popups.push({x:cx,y:cy-16,life:.8,value:MONSTER_BONUS,color:MAGIC_COLOR});
+  for(let i=0;i<12;i++)particles.push({x:cx,y:cy,vx:(Math.random()-.5)*140,vy:-35-Math.random()*100,life:.4+Math.random()*.2,color:i%2?MAGIC_COLOR:'#efc56e'});
 }
 function actorBottom(o){return o.bottom+(o.kind==='bird'?Math.sin(elapsed*5+o.phase)*3:0)}
 function drawActor(o,p){
@@ -254,7 +319,7 @@ function drawActor(o,p){
 function eatBird(o){
   o.eaten=true;bonus+=BIRD_BONUS;eaten++;chomp=.2;effect('eat');
   const cx=o.x+16,cy=G-actorBottom(o)-9;
-  popups.push({x:cx,y:cy-9,life:.8});
+  popups.push({x:cx,y:cy-9,life:.8,value:BIRD_BONUS,color:DINO_BLUE});
   for(let i=0;i<9;i++)particles.push({x:cx,y:cy,vx:(Math.random()-.5)*115,vy:-35-Math.random()*85,life:.35+Math.random()*.2,color:i%2?'#efc56e':'#77b9ec'});
 }
 function draw(){
@@ -267,6 +332,11 @@ function draw(){
   pixels(['  ##  ','#### #',' #### '],1,15,2,'#dba24d');
   x.fillStyle='#b8aaa0';x.fillText('×',17,24);digits(String(eaten).padStart(2,'0'),30,15,'#aa936e');
   x.fillStyle=p.ink;x.font='10px monospace';x.fillText(label+(godMode?' · 无敌自动跳跃':usedGodMode?' · 练习局':''),0,45);
+  if(magicTime>0){
+    const color=darkness>.5?'#d3b9ff':MAGIC_COLOR;
+    x.fillStyle=color;x.fillText('魔法 '+magicTime.toFixed(1)+'s · 小怪 +30',0,63);
+    x.globalAlpha=.25;x.fillRect(0,69,112,3);x.globalAlpha=1;x.fillRect(0,69,112*magicTime/MAGIC_DURATION,3);
+  }
   // Keep the original calm whitespace and thin pixel horizon.
   if(darkness>0){
     x.globalAlpha=darkness;x.fillStyle='#e2e9ff';
@@ -299,8 +369,22 @@ function draw(){
     {kind:'beetle',x:W*.77,w:28,h:20,bottom:0,phase:1},
     {kind:'bird',x:W*.6,w:32,h:18,bottom:67,phase:1}
   ]:obs;
+  for(const b of state==='ready'?[makeBox(W*.38)]:boxes)drawBox(b,p);
+  for(const item of magicPickups){
+    const glow=.65+.2*Math.sin(elapsed*8);
+    x.globalAlpha=glow;x.fillStyle='#f5dc9b';x.fillRect(Math.round(item.x)-12,Math.round(G-item.height)-12,24,22);x.globalAlpha=1;
+    pixels(magicStar,Math.round(item.x)-9,Math.round(G-item.height)-7,2,'#bb82e3');
+    x.fillStyle='#fff5bf';x.fillRect(Math.round(item.x)-2,Math.round(G-item.height)-4,4,4);
+  }
   for(const o of actors)drawActor(o,p);
   const px=dinoX(),z=Math.round(G-y),isDuck=duck&&y===0;
+  if(magicTime>0){
+    const pulse=2+Math.round((Math.sin(elapsed*6)+1)*2),top=z-(isDuck?30:52);
+    x.save();x.globalAlpha=magicTime<2?.55+.35*Math.sin(elapsed*6):.7;
+    x.strokeStyle=darkness>.5?'#d3b9ff':MAGIC_COLOR;x.lineWidth=2;
+    x.strokeRect(px-pulse,top-pulse,50+pulse*2,z-top+pulse*2);
+    x.fillStyle='#efc56e';x.fillRect(px-7,top+8,3,3);x.fillRect(px+54,z-12,3,3);x.restore();
+  }
   pixels(isDuck?crouch:dino,px,z-(isDuck?26:48),2,DINO_BLUE);
   // A few light-blue pixels, with the classic silhouette left intact.
   x.fillStyle=DINO_LIGHT;
@@ -311,7 +395,7 @@ function draw(){
   x.fillStyle=DINO_BLUE;x.fillRect(px+10,z-8,4,step?4:8);x.fillRect(px+10,z-(step?4:1),8,2);
   x.fillRect(px+23,z-8,4,step?8:4);x.fillRect(px+23,z-(step?1:4),8,2);
   for(const part of particles){x.fillStyle=part.color;x.fillRect(Math.round(part.x),Math.round(part.y),2,2)}
-  for(const pop of popups){x.fillStyle=DINO_BLUE;x.fillRect(Math.round(pop.x)-8,Math.round(pop.y)+4,6,2);x.fillRect(Math.round(pop.x)-6,Math.round(pop.y)+2,2,6);digits(String(BIRD_BONUS),Math.round(pop.x),Math.round(pop.y),DINO_BLUE)}
+  for(const pop of popups){x.fillStyle=pop.color;x.fillRect(Math.round(pop.x)-8,Math.round(pop.y)+4,6,2);x.fillRect(Math.round(pop.x)-6,Math.round(pop.y)+2,2,6);digits(String(pop.value),Math.round(pop.x),Math.round(pop.y),pop.color)}
 }
 function update(dt){
   if(state!=='run')return;
@@ -320,16 +404,23 @@ function update(dt){
   speed=Math.min(510,Math.max(210,W*.78),280+dist*.12);
   if(Math.floor(dist/100)>scoreCue){scoreCue=Math.floor(dist/100);effect('score')}
   chomp=Math.max(0,chomp-dt);
+  const hadMagic=magicTime>0;magicTime=Math.max(0,magicTime-dt);
+  if(hadMagic&&magicTime===0)magicStatus.textContent='魔法已结束，小心地面敌人。';
+  const previousY=y;
   if(godMode&&y===0&&vy===0){vy=-570;duck=false;effect('jump')}
+  const wasRising=vy<0;
   if(y>0||vy<0){vy+=((held||godMode)&&vy<0?1250:1900)*dt;y-=vy*dt;if(y<=0){y=0;vy=0}}
+  updateBoxes(dt,previousY,wasRising);
   timer-=dt;if(timer<=0)spawn();
   const px=dinoX(),isDuck=duck&&y===0;
   const player={x:px+5,y:G-y-(isDuck?22:44),w:isDuck?39:35,h:isDuck?19:41};
+  updateMagic(dt,player);
   for(const o of obs){
     o.x-=speed*dt;
     const box={x:o.x+3,y:G-actorBottom(o)-o.h+3,w:o.w-6,h:o.h-5};
     if(overlaps(player,box)){
       if(o.kind==='bird'){if(y>6)eatBird(o)}
+      else if(magicTime>0&&(o.kind==='monster'||o.kind==='beetle'))eatMonster(o);
       else if(!godMode){end();break}
     }
   }
