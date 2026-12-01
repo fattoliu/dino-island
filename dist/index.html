@@ -82,17 +82,54 @@ const dinoX=()=>Math.round(Math.min(70,W*.16));
 const overlaps=(a,b)=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
 const wrap=(n,size)=>((n%size)+size)%size;
 // Original, quiet chiptune accompaniment; synthesized locally, no downloads.
-let ac=null,master=null,muted=false,nextNote=0,noteIndex=0,scoreCue=0;
+let ac=null,master=null,muted=false,nextNote=0,noteIndex=0,scoreCue=0,enableCue=false;
 const voices=new Set(),soundButton=document.getElementById('sound');
 try{muted=localStorage.getItem('dino-island-muted')==='1'}catch{}
 function soundUI(){soundButton.textContent=muted?'♪×':'♪';soundButton.setAttribute('aria-label',muted?'开启声音':'关闭声音');soundButton.setAttribute('aria-pressed',String(muted))}soundUI();
-function unlockAudio(){try{if(!ac){const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;ac=new Audio();master=ac.createGain();master.gain.value=muted?0:.32;master.connect(ac.destination)}if(ac.state!=='running')ac.resume().catch(()=>{});}catch{}}
+function audioReady(){
+  if(!ac||ac.state!=='running'||muted||document.hidden)return;
+  if(enableCue){enableCue=false;effect('sound-on')}
+  music();
+}
+function unlockAudio(){
+  if(muted||document.hidden)return;
+  try{
+    if(!ac||ac.state==='closed'){
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      if(!Audio)return;
+      ac=new Audio();master=ac.createGain();master.gain.value=.32;master.connect(ac.destination);
+      const context=ac;
+      ac.onstatechange=()=>{if(ac===context){if(context.state==='running')audioReady();else silence()}};
+    }
+    // Call resume directly in the trusted gesture, not in a timer or animation frame.
+    if(ac.state!=='running')ac.resume().then(audioReady,()=>{});
+    else audioReady();
+  }catch{}
+}
+function audioGesture(e){
+  if(!e.isTrusted||e.target.closest?.('#sound'))return;
+  if(e.type==='pointerdown'&&e.pointerType!=='mouse')return;
+  if(e.type==='keydown'){
+    if(e.repeat||e.ctrlKey||e.altKey||e.metaKey||!['Space','Enter','ArrowUp','ArrowDown','KeyP','KeyG'].includes(e.code))return;
+  }else if(!e.target.closest?.('canvas,nav button'))return;
+  unlockAudio();
+}
+// A touch pointerdown preserves instant jumping but does not activate audio on iOS.
+// The trusted pointerup, or touchend on older WebKit, unlocks and can also resume after interruptions.
+for(const event of ['pointerdown','pointerup','touchend','keydown'])document.addEventListener(event,audioGesture,{capture:true,passive:true});
 function silence(){for(const v of voices){try{v.stop()}catch{}}voices.clear();nextNote=0}
-function tone(f,d=.1,volume=.1,type='square',when=0,to=0){if(!ac||muted||document.hidden)return;try{const t=when||ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(master);voices.add(o);o.onended=()=>{voices.delete(o);o.disconnect();g.disconnect()};o.start(t);o.stop(t+d+.01)}catch{}}
-function effect(name){if(name==='duck')tone(260,.085,.13,'square',0,130);if(name==='jump')tone(470,.11,.22,'square',0,880);if(name==='score'){tone(880,.1,.18);tone(1175,.16,.18,'square',ac?ac.currentTime+.1:0)}if(name==='eat'){tone(1046,.08,.15);tone(1568,.12,.12,'square',ac?ac.currentTime+.06:0)}if(name==='hit')tone(170,.28,.3,'sawtooth',0,48);if(name==='bump'){tone(220,.07,.17,'square',0,440);tone(330,.07,.1,'square',ac?ac.currentTime+.045:0)}if(name==='magic'){[660,880,1320,1760].forEach((f,i)=>tone(f,.13,.13,'square',ac?ac.currentTime+i*.065:0))}}
+function tone(f,d=.1,volume=.1,type='square',when=0,to=0){if(!ac||ac.state!=='running'||muted||document.hidden)return;try{const t=when||ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(to)o.frequency.exponentialRampToValueAtTime(to,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(volume,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);g.connect(master);voices.add(o);o.onended=()=>{voices.delete(o);o.disconnect();g.disconnect()};o.start(t);o.stop(t+d+.01)}catch{}}
+function effect(name){if(name==='sound-on'){tone(660,.08,.16);tone(988,.14,.13,'square',ac?ac.currentTime+.075:0)}if(name==='duck')tone(260,.085,.13,'square',0,130);if(name==='jump')tone(470,.11,.22,'square',0,880);if(name==='score'){tone(880,.1,.18);tone(1175,.16,.18,'square',ac?ac.currentTime+.1:0)}if(name==='eat'){tone(1046,.08,.15);tone(1568,.12,.12,'square',ac?ac.currentTime+.06:0)}if(name==='hit')tone(170,.28,.3,'sawtooth',0,48);if(name==='bump'){tone(220,.07,.17,'square',0,440);tone(330,.07,.1,'square',ac?ac.currentTime+.045:0)}if(name==='magic'){[660,880,1320,1760].forEach((f,i)=>tone(f,.13,.13,'square',ac?ac.currentTime+i*.065:0))}}
 const melody=[76,0,79,0,81,79,76,0,74,0,72,0,74,76,79,0,76,0,79,0,84,83,81,0,79,0,76,0,74,72,74,0];
 function music(){if(!ac||ac.state!=='running'||muted||state!=='run'||document.hidden)return;if(!nextNote||nextNote<ac.currentTime-.2)nextNote=ac.currentTime+.025;while(nextNote<ac.currentTime+.12){const n=melody[noteIndex%melody.length];if(n)tone(440*Math.pow(2,(n-69)/12),.15,.065,'square',nextNote);if(noteIndex%4===0){const bass=[48,53,48,55][Math.floor(noteIndex/8)%4];tone(440*Math.pow(2,(bass-69)/12),.3,.13,'triangle',nextNote)}noteIndex++;nextNote+=.2}}
-soundButton.onclick=()=>{muted=!muted;unlockAudio();silence();if(master)master.gain.setValueAtTime(muted?0:.32,ac.currentTime);try{localStorage.setItem('dino-island-muted',muted?'1':'0')}catch{}soundUI();music()};
+soundButton.onclick=e=>{
+  if(!e.isTrusted)return;
+  muted=!muted;enableCue=!muted;silence();
+  if(master&&ac.state!=='closed')master.gain.setValueAtTime(muted?0:.32,ac.currentTime);
+  try{localStorage.setItem('dino-island-muted',muted?'1':'0')}catch{}
+  soundUI();
+  if(!muted)unlockAudio();
+};
 
 
 function resize(){
@@ -111,17 +148,16 @@ function toggleGod(){
 }
 godButton.onclick=toggleGod;
 function start(){
-  unlockAudio();silence();noteIndex=scoreCue=0;state='run';dist=bonus=eaten=elapsed=scroll=0;y=vy=0;held=duck=false;
+  silence();noteIndex=scoreCue=0;state='run';dist=bonus=eaten=elapsed=scroll=0;y=vy=0;held=duck=false;
   obs=[];particles=[];popups=[];timer=1.15;spawnCount=0;chomp=0;speed=Math.min(280,Math.max(210,W*.78));hint.textContent='';syncPause();
   usedGodMode=godMode;boxes=[];magicPickups=[];magicTime=0;magicStatus.textContent='';
 }
 function pause(){
   if(state==='run'){silence();state='paused';held=duck=false;hint.textContent='已暂停 · 轻触继续'}
-  else if(state==='paused'){unlockAudio();nextNote=0;state='run';hint.textContent=''}
+  else if(state==='paused'){nextNote=0;state='run';hint.textContent=''}
   syncPause();
 }
 function jump(){
-  unlockAudio();
   if(state==='ready'||state==='over'){start();return}
   if(state==='paused'){pause();return}
   if(y===0){vy=-570;duck=false;effect('jump')}
@@ -132,7 +168,7 @@ function end(){
   silence();effect('hit');state='over';held=duck=false;hint.innerHTML='GAME OVER ↻<small>轻触再来 · 吃到 '+eaten+' 只小鸟</small>';
   if(!usedGodMode){best=Math.max(best,score());try{localStorage.setItem('dino-island-best',best)}catch{}}
 }
-function crouchDown(){if(state!=='run'||duck||godMode)return;unlockAudio();duck=true;held=false;effect('duck');if(y>0)vy=Math.max(700,vy)}
+function crouchDown(){if(state!=='run'||duck||godMode)return;duck=true;held=false;effect('duck');if(y>0)vy=Math.max(700,vy)}
 function bindJump(el){
   el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);jump()};
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>held=false;
